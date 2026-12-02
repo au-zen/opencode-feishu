@@ -442,3 +442,98 @@ def test_drop_reasons_are_logged(tmp_path, caplog):
     assert "reason=no_mention" in text
     assert "reason=duplicate" in text
     assert "event received" in text
+
+
+# ---------------- B4: post(富文本)支持 ----------------
+import json as _json
+
+
+def _send_post(h, paras, *, title="", sender=OWNER, chat_type="group", mentions=True,
+               message_id="p1", chat_id=None):
+    content = _json.dumps({"zh_cn": {"title": title, "content": paras}})
+    m = SimpleNamespace(message_id=message_id, chat_id=chat_id or h.cfg.chat_id, chat_type=chat_type,
+                        message_type="post", content=content,
+                        mentions=[SimpleNamespace(key="@_user_1", id=SimpleNamespace(open_id=BOT))] if mentions else [])
+    data = SimpleNamespace(event=SimpleNamespace(
+        message=m, sender=SimpleNamespace(sender_type="user", sender_id=SimpleNamespace(open_id=sender))))
+    h.relay.on_event(data, h.replies.append)
+
+
+def test_post_owner_message_starts_run(tmp_path):
+    h = Harness(cfg(tmp_path))
+    _send_post(h, [[{"tag": "text", "text": "富文本任务：跑一下测试"}]])
+    assert len(h.runs) == 1 and "富文本任务" in h.runs[0][0]
+
+
+def test_post_link_and_at_extracted(tmp_path):
+    h = Harness(cfg(tmp_path))
+    _send_post(h, [[{"tag": "text", "text": "看 "},
+                    {"tag": "a", "text": "这个链接", "href": "https://x"},
+                    {"tag": "text", "text": " 和"},
+                    {"tag": "at", "user_id": BOT, "user_name": "opencode"}]])
+    assert len(h.runs) == 1
+    assert "这个链接" in h.runs[0][0] and "https" not in h.runs[0][0]
+
+
+def test_post_title_included(tmp_path):
+    h = Harness(cfg(tmp_path))
+    _send_post(h, [[{"tag": "text", "text": "正文"}]], title="标题A")
+    assert "标题A" in h.runs[0][0] and "正文" in h.runs[0][0]
+
+
+def test_post_empty_dropped_with_log(tmp_path, caplog):
+    h = Harness(cfg(tmp_path))
+    with caplog.at_level("INFO", logger="feishu-opencode"):
+        _send_post(h, [[{"tag": "img", "image_key": "img_v2_x"}]])
+        _send_post(h, [[]])
+    assert h.runs == [] and "reason=empty_post" in caplog.text
+
+
+def test_post_group_without_mention_ignored(tmp_path, caplog):
+    h = Harness(cfg(tmp_path))
+    with caplog.at_level("INFO", logger="feishu-opencode"):
+        _send_post(h, [[{"tag": "text", "text": "没@"}]], mentions=False)
+    assert h.runs == [] and "reason=no_mention" in caplog.text
+
+
+def test_post_p2p_owner_starts(tmp_path):
+    h = Harness(cfg(tmp_path))
+    _send_post(h, [[{"tag": "text", "text": "私聊富文本"}]], chat_type="p2p", mentions=False, chat_id="oc_dm")
+    assert len(h.runs) == 1 and "私聊富文本" in h.runs[0][0]
+
+
+def test_extract_post_text_malformed():
+    assert bot.extract_post_text("") == ""
+    assert bot.extract_post_text("not-json") == ""
+    assert bot.extract_post_text('[]') == ""
+    assert bot.extract_post_text('{}') == ""
+
+
+def _send_post_flat(h, paras, *, title="", sender=OWNER, chat_type="group", mentions=True,
+                    message_id="pf1", chat_id=None):
+    """事件推送的平铺格式(无语言键)"""
+    content = _json.dumps({"title": title, "content": paras})
+    m = SimpleNamespace(message_id=message_id, chat_id=chat_id or h.cfg.chat_id, chat_type=chat_type,
+                        message_type="post", content=content,
+                        mentions=[SimpleNamespace(key="@_user_1", id=SimpleNamespace(open_id=BOT))] if mentions else [])
+    data = SimpleNamespace(event=SimpleNamespace(
+        message=m, sender=SimpleNamespace(sender_type="user", sender_id=SimpleNamespace(open_id=sender))))
+    h.relay.on_event(data, h.replies.append)
+
+
+def test_extract_post_event_flat_format(tmp_path):
+    """B4修复2:事件推送平铺格式(直接含 content 键)必须可抽取。"""
+    h = Harness(cfg(tmp_path))
+    _send_post_flat(h, [[{"tag": "text", "text": "平铺格式富文本"}]])
+    assert len(h.runs) == 1 and "平铺格式富文本" in h.runs[0][0]
+
+
+def test_extract_post_both_formats_unit():
+    assert "甲" in bot.extract_post_text('{"content": [[{"tag":"text","text":"甲"}]]}')
+    assert "乙" in bot.extract_post_text('{"zh_cn": {"content": [[{"tag":"text","text":"乙"}]]}}')
+    assert bot.extract_post_text('{"title":"x"}') == ""
+
+
+def test_json_keys_diag():
+    assert bot._json_keys('{"a":1,"b":2}') == ["a", "b"]
+    assert bot._json_keys("bad") == []

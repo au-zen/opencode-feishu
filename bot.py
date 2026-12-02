@@ -162,6 +162,42 @@ _MENTION_KEY = re.compile(r"@_user_\d+")
 _DIR_DECL = re.compile(r"(?:工作目录|dir|cd)\s*[:=]\s*(\S+)")
 
 
+def _json_keys(content: str) -> list:
+    """诊断用:只取 content 顶层键名,不含正文(脱敏)。"""
+    try:
+        c = json.loads(content)
+        return list(c.keys()) if isinstance(c, dict) else []
+    except Exception:
+        return []
+
+
+def extract_post_text(content: str) -> str:
+    """B4: post(富文本)正文抽取。text/a 段取 text 字段;at 段渲染 @显示名;其余 tag(图片/表情等)跳过。"""
+    try:
+        c = json.loads(content)
+    except Exception:
+        return ""
+    if not isinstance(c, dict):
+        return ""
+    # 事件推送为平铺格式(直接含 content 键);发送 API 格式带语言键(zh_cn 等)——两种都兼容
+    lang = c if isinstance(c.get("content"), list) else c.get("zh_cn")
+    if not isinstance(lang, dict):
+        lang = next((v for v in c.values() if isinstance(v, dict)), {})
+    out_lines = []
+    for para in lang.get("content") or []:
+        buf = []
+        for seg in para or []:
+            tag = seg.get("tag")
+            if tag in ("text", "a"):
+                buf.append(str(seg.get("text", "")))
+            elif tag == "at":
+                buf.append("@" + str(seg.get("user_name") or seg.get("user_id", "user")))
+        out_lines.append("".join(buf).strip())
+    body = "\n".join(x for x in out_lines if x)
+    title = str(lang.get("title") or "").strip()
+    return (title + "\n" + body).strip() if title else body
+
+
 def strip_mentions(text: str, keys: Iterable[str] = ()) -> str:
     for key in keys:
         text = text.replace(key, " ")
@@ -347,7 +383,13 @@ class Relay:
             m = data.event.message
             sender_type = getattr(data.event.sender, "sender_type", "user")
             dropped = f"chat={_mask(m.chat_id)} uuid={_mask(m.message_id)} type={m.message_type}"
-            if m.message_type != "text":
+            if m.message_type == "post":  # B4: 富文本抽取后走原过滤链(去重/sender/群/@ 检查不变)
+                if not extract_post_text(m.content):
+                    _keys = list(_json_keys(m.content))
+                    log.info("event dropped reason=empty_post content_keys=%s %s chat_type=%s",
+                             _keys, dropped, m.chat_type)
+                    return
+            elif m.message_type != "text":
                 log.info("event dropped reason=non_text %s chat_type=%s", dropped, m.chat_type)
                 return
             if not self._first_sight(m.message_id):
@@ -366,7 +408,9 @@ class Relay:
                 return
             sender = getattr(getattr(data.event.sender, "sender_id", None), "open_id", "") or ""
             keys = [getattr(x, "key", "") for x in (getattr(m, "mentions", None) or [])]
-            text = strip_mentions(json.loads(m.content).get("text", ""), keys)
+            raw = (extract_post_text(m.content) if m.message_type == "post"
+                   else json.loads(m.content).get("text", ""))
+            text = strip_mentions(raw, keys)
             if not text:
                 log.info("event dropped reason=empty_text %s", dropped)
                 return
