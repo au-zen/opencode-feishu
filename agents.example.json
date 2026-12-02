@@ -1,0 +1,7 @@
+{
+  "_comment": "示例：复制到 ~/.config/feishu/agents.json 并 chmod 600；open_id 从群消息 mentions 实测取得，不要猜测。别名可自行命名。",
+  "owner": {"name": "Owner", "open_id": "ou_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"},
+  "reviewer": {"name": "Reviewer", "open_id": "ou_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"},
+  "writer": {"name": "Writer", "open_id": "ou_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"},
+  "planner": {"name": "Planner", "open_id": "ou_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}
+}

@@ -1,0 +1,13 @@
+[Unit]
+Description=OpenCode Feishu Relay (WebSocket long-connection, @-triggered headless run)
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/opencode-feishu
+EnvironmentFile=%h/.config/feishu/opencode.env
+ExecStart=%h/opencode-feishu/.venv/bin/python bot.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

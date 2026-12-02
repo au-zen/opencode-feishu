@@ -1,0 +1,18 @@
+# 本地/运行时
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+logs/
+evidence/
+
+# 凭据与机器相关配置（不要提交）
+.env
+*.env
+preamble.txt
+agents.json
+
+# 编辑器/系统
+.DS_Store
+.idea/
+.vscode/

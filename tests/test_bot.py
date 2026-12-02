@@ -1,0 +1,444 @@
+"""Relay 纯逻辑单元测试（不连飞书、不跑 opencode）。"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import bot  # noqa: E402
+
+OWNER = "ou_owner"
+OTHER = "ou_other"
+BOT = "ou_bot"
+
+
+def cfg(tmp_path: Path, **kw) -> bot.Config:
+    root = tmp_path / "repo"
+    root.mkdir(exist_ok=True)
+    base = dict(app_id="cli_x", app_secret="s", chat_id="oc_group", owner_open_id=OWNER,
+                whitelist=[root], session_id="ses_x", preamble_path=tmp_path / "none.txt",
+                wf_repo=tmp_path, wf_wf_send=tmp_path / "wf-send", log_dir=tmp_path / "logs")
+    base.update(kw)
+    return bot.Config(**base)
+
+
+class Harness:
+    def __init__(self, cfg: bot.Config, clock=None):
+        self.cfg = cfg
+        self.replies: list[str] = []
+        self.inbox: list[tuple[str, str]] = []
+        self.runs: list[tuple[str, Path, str]] = []
+        self.next_result = bot.RunResult(True, "done", Path("/tmp/x.log"))
+        now = [1000.0]
+        self.clock = clock or (lambda: now[0])
+
+        def runner(prompt, workdir, tag):
+            self.runs.append((prompt, workdir, tag))
+            return self.next_result
+
+        def deliver(sender, text):
+            self.inbox.append((sender, text))
+            return "messages/opencode/M0001-x-task.md"
+
+        self.relay = bot.Relay(cfg, BOT, runner=runner, deliver=deliver, clock=self.clock)
+
+    def send(self, text, *, sender=OWNER, chat_type="group", mentions=True, message_id="m1",
+             chat_id=None, message_type="text"):
+        keys = ["@_user_1"] if mentions else []
+        m = SimpleNamespace(message_id=message_id, chat_id=chat_id or self.cfg.chat_id, chat_type=chat_type,
+                            message_type=message_type, content='{"text": "%s"}' % text.replace('"', '\\"'),
+                            mentions=[SimpleNamespace(key="@_user_1", id=SimpleNamespace(open_id=BOT))] if mentions else [])
+        data = SimpleNamespace(event=SimpleNamespace(
+            message=m, sender=SimpleNamespace(sender_type="user",
+                                              sender_id=SimpleNamespace(open_id=sender))))
+        self.relay.on_event(data, self.replies.append)
+
+
+def test_owner_message_auto_starts_with_preamble(tmp_path):
+    c = cfg(tmp_path)
+    (tmp_path / "preamble.txt").write_text("边界A", encoding="utf-8")
+    c.preamble_path = tmp_path / "preamble.txt"
+    h = Harness(c)
+    h.send("修复构建 @_user_1")
+    assert len(h.runs) == 1
+    prompt, workdir, _ = h.runs[0]
+    assert prompt.startswith("边界A")
+    assert "修复构建" in prompt and "@_user_1" not in prompt
+    assert workdir == (tmp_path / "repo").resolve()
+    assert h.replies[0].startswith("已收到")
+    assert h.replies[-1].startswith("✅ 完成")
+    assert len(h.replies[-1]) < 700 and "日志：" in h.replies[-1]
+
+
+def test_non_owner_lands_in_inbox_without_run(tmp_path):
+    h = Harness(cfg(tmp_path))
+    h.send("帮我改个东西", sender=OTHER)
+    assert h.runs == []
+    assert h.inbox and h.inbox[0][0] == OTHER
+    assert h.replies == ["已落收件箱，待派工。"]
+
+
+def test_rate_limit_allows_one_start_per_window(tmp_path):
+    now = [100.0]
+    h = Harness(cfg(tmp_path), clock=lambda: now[0])
+    h.send("第一条", message_id="m1")
+    h.send("第二条", message_id="m2")
+    assert len(h.runs) == 1
+    assert "限流" in h.replies[-1]
+    now[0] += 61
+    h.send("第三条", message_id="m3")
+    assert len(h.runs) == 2
+
+
+def test_too_long_text_inbox_only(tmp_path):
+    h = Harness(cfg(tmp_path, max_text=50))
+    h.send("x" * 80)
+    assert h.runs == []
+    assert h.inbox and "超过" in h.replies[-1]
+
+
+def test_workdir_outside_whitelist_rejected(tmp_path):
+    h = Harness(cfg(tmp_path))
+    h.send("工作目录: /etc 做点什么")
+    assert h.runs == []
+    assert "白名单" in h.replies[-1]
+    assert h.inbox == []
+
+
+def test_declared_workdir_inside_whitelist_used(tmp_path):
+    c = cfg(tmp_path)
+    sub = c.whitelist[0] / "sub"
+    sub.mkdir()
+    h = Harness(c)
+    h.send(f"dir={sub} 执行任务")
+    assert h.runs[0][1] == sub.resolve()
+    assert "dir=" not in h.runs[0][0]
+
+
+def test_group_message_without_bot_mention_ignored(tmp_path):
+    h = Harness(cfg(tmp_path))
+    h.send("随便聊聊", mentions=False)
+    assert h.runs == [] and h.inbox == [] and h.replies == []
+
+
+def test_direct_message_needs_no_mention(tmp_path):
+    h = Harness(cfg(tmp_path))
+    h.send("直接说", chat_type="p2p", mentions=False)
+    assert len(h.runs) == 1
+
+
+def test_duplicate_message_id_processed_once(tmp_path):
+    h = Harness(cfg(tmp_path))
+    h.send("一次", message_id="same")
+    h.send("一次", message_id="same")
+    assert len(h.runs) == 1
+
+
+def test_failed_run_reports_failure(tmp_path):
+    h = Harness(cfg(tmp_path))
+    h.next_result = bot.RunResult(False, "boom", Path("/tmp/y.log"))
+    h.send("会失败")
+    assert h.replies[-1].startswith("❌ 失败")
+
+
+def test_extract_workdir_relative_and_missing(tmp_path):
+    root = (tmp_path / "repo")
+    root.mkdir()
+    _, refuse, _ = bot.extract_workdir("dir=relative/path 干活", [root])
+    assert refuse and "绝对路径" in refuse
+    _, refuse2, _ = bot.extract_workdir("dir=/nope/nope 干活", [root])
+    assert refuse2 and "白名单" in refuse2
+    wd, refuse3, body = bot.extract_workdir("普通消息", [root])
+    assert wd == root and refuse3 is None and body == "普通消息"
+
+
+def test_config_rejects_relative_or_missing_whitelist(tmp_path):
+    base = dict(FEISHU_APP_ID="a", FEISHU_APP_SECRET="b", FEISHU_CHAT_ID="c",
+                OWNER_OPEN_ID="d", SESSION_ID="e")
+    with pytest.raises(bot.ConfigError):
+        bot.load_config({**base, "WORKDIR_WHITELIST": "relative/path"})
+    with pytest.raises(bot.ConfigError):
+        bot.load_config({**base, "WORKDIR_WHITELIST": str(tmp_path / "missing")})
+
+
+def test_config_error_does_not_leak_secret(tmp_path):
+    env = {"FEISHU_APP_ID": "a", "FEISHU_APP_SECRET": "SUPER_SECRET", "FEISHU_CHAT_ID": "c",
+           "OWNER_OPEN_ID": "d", "SESSION_ID": "e", "WORKDIR_WHITELIST": "relative"}
+    with pytest.raises(bot.ConfigError) as ei:
+        bot.load_config(env)
+    assert "SUPER_SECRET" not in str(ei.value)
+
+
+def test_env_file_not_overriding_existing(tmp_path, monkeypatch):
+    f = tmp_path / ".env"
+    f.write_text("A=1\nB=2\n# c\n", encoding="utf-8")
+    monkeypatch.setenv("A", "keep")
+    monkeypatch.delenv("B", raising=False)
+    bot.load_env_file(f)
+    import os
+    assert os.environ["A"] == "keep"
+    assert os.environ["B"] == "2"
+
+
+def test_run_opencode_wires_args_cwd_and_log(tmp_path):
+    """用桩程序验证 headless 调用：参数、cwd、日志落盘、凭据不进入子进程环境。"""
+    stub = tmp_path / "opencode-stub"
+    stub.write_text(
+        "#!/usr/bin/env bash\n"
+        "echo \"args:$*\"\n"
+        "echo \"cwd:$(pwd)\"\n"
+        "echo \"secret_seen:${FEISHU_APP_SECRET:-none}\"\n"
+        "exit 0\n", encoding="utf-8")
+    stub.chmod(0o755)
+    work = tmp_path / "wd"
+    work.mkdir()
+    c = cfg(tmp_path, opencode_bin=str(stub))
+    import os
+    os.environ["FEISHU_APP_SECRET"] = "TOPSECRET"
+    try:
+        result = bot.run_opencode(c, "提示词", work, "tag1")
+    finally:
+        os.environ.pop("FEISHU_APP_SECRET", None)
+    text = result.log_path.read_text(encoding="utf-8")
+    assert "run --session ses_x" in text
+    assert f"cwd:{work}" in text
+    assert "secret_seen:none" in text
+    assert "TOPSECRET" not in text
+    assert result.ok and result.summary
+
+
+def test_run_log_is_capped_and_pruned(tmp_path):
+    d = tmp_path / "logs"
+    rl = bot.RunLog(d, "cap")
+    rl.write("x" * (bot.RUN_LOG_LIMIT + 100))
+    rl.close()
+    body = rl.path.read_text(encoding="utf-8")
+    assert "[truncated" in body
+    assert rl.path.stat().st_size <= bot.RUN_LOG_LIMIT + 200
+    for i in range(bot.RUN_LOG_KEEP + 5):
+        p = d / f"run-20260101T0000{i:02d}-old.log"
+        p.write_text("old", encoding="utf-8")
+        os_utime(p, 1_600_000_000 + i)
+    bot._prune(d, bot.RUN_LOG_KEEP)
+    assert len(list(d.glob("run-*.log"))) <= bot.RUN_LOG_KEEP
+
+
+def os_utime(p, ts):
+    import os
+    os.utime(p, (ts, ts))
+
+def test_model_flag_only_when_configured(tmp_path):
+    stub = tmp_path / "opencode-stub"
+    stub.write_text("#!/usr/bin/env bash\necho \"args:$*\"\nexit 0\n", encoding="utf-8")
+    stub.chmod(0o755)
+    work = tmp_path / "wd"; work.mkdir()
+    plain = bot.run_opencode(cfg(tmp_path, opencode_bin=str(stub)), "PROMPT_TOKEN", work, "t")
+    assert "--model" not in plain.log_path.read_text(encoding="utf-8")
+    pinned = bot.run_opencode(cfg(tmp_path, opencode_bin=str(stub), model="opencode/x-free"),
+                              "PROMPT_TOKEN", work, "t2")
+    text = pinned.log_path.read_text(encoding="utf-8")
+    assert "--model opencode/x-free" in text
+    assert text.index("--model") < text.index("PROMPT_TOKEN")  # 模型参数在正文之前
+
+
+# --------------------------------------------- 非消息事件处理器（M0080 噪声修复）
+class _InlinePool:
+    """把 pool.submit 变成同步执行，便于断言 handler 行为。"""
+
+    def submit(self, fn):
+        fn()
+
+
+def _membership_payload(chat_id="oc_group_123", open_id=OWNER):
+    return SimpleNamespace(event=SimpleNamespace(
+        chat_id=chat_id, external=False,
+        operator_id=SimpleNamespace(open_id=open_id, user_id="on_user_1", union_id="on_union_1")))
+
+
+def _dispatcher(tmp_path):
+    import lark_oapi as lark
+    h = Harness(cfg(tmp_path))
+    handler = bot.make_dispatcher(lark, h.relay, lambda mid: h.replies.append, _InlinePool())
+    return h, handler
+
+
+def test_dispatcher_registers_bot_membership_events(tmp_path):
+    _, handler = _dispatcher(tmp_path)
+    keys = set(handler._processorMap)
+    assert "p2.im.message.receive_v1" in keys          # 既有消息处理不得丢
+    assert "p2.im.chat.member.bot.added_v1" in keys    # 噪声根因：未注册 → processor not found
+    assert "p2.im.chat.member.bot.deleted_v1" in keys
+
+
+@pytest.mark.parametrize("key,word", [
+    ("p2.im.chat.member.bot.added_v1", "added"),
+    ("p2.im.chat.member.bot.deleted_v1", "removed"),
+])
+def test_membership_handlers_log_only_and_never_act(tmp_path, key, word, caplog):
+    h, handler = _dispatcher(tmp_path)
+    with caplog.at_level("INFO", logger="feishu-opencode"):
+        handler._processorMap[key].do(_membership_payload())
+    assert h.replies == [] and h.inbox == [] and h.runs == []   # 不回消息/不落收件箱/不开工
+    text = caplog.text
+    assert word in text
+    assert "oc_group_123" not in text and OWNER not in text      # 脱敏：不落完整 ID
+
+
+# -------------------------------------------- 免费模型动态发现 / 自动换模型
+@pytest.fixture(autouse=True)
+def _clear_model_cache():
+    bot._MODEL_CACHE.clear()
+    yield
+    bot._MODEL_CACHE.clear()
+
+
+def _models_stub(tmp_path, output):
+    stub = tmp_path / "models-stub"
+    stub.write_text("#!/usr/bin/env bash\ncat <<'EOF'\n" + output + "\nEOF\n", encoding="utf-8")
+    stub.chmod(0o755)
+    return stub
+
+
+def test_is_quota_error_markers():
+    assert bot._is_quota_error("Error: Free usage limit reached.")
+    assert bot._is_quota_error("Insufficient balance. This request is pay-as-you-go")
+    assert bot._is_quota_error("Model unavailable: opencode/x")
+    assert not bot._is_quota_error("普通报错：语法错误")
+    assert not bot._is_quota_error("")
+
+
+def test_list_free_models_filters_by_name(tmp_path):
+    stub = _models_stub(tmp_path, "\n".join([
+        "opencode/deepseek-v4.1-flash-free",
+        "opencode/deepseek-v4-pro",
+        "opencode/seaglass-alpha-free",
+        "some noise line",
+        "Error: something",
+    ]))
+    got = bot.list_free_models(str(stub))
+    assert got == ["opencode/deepseek-v4.1-flash-free", "opencode/seaglass-alpha-free"]
+
+
+def test_list_free_models_caches(tmp_path):
+    stub = _models_stub(tmp_path, "opencode/a-free")
+    assert bot.list_free_models(str(stub)) == ["opencode/a-free"]
+    stub.unlink()                                    # 缓存命中则不再调用二进制
+    assert bot.list_free_models(str(stub)) == ["opencode/a-free"]
+
+
+def test_model_plan_explicit_model_wins(tmp_path):
+    c = cfg(tmp_path, opencode_bin=str(tmp_path / "missing"), model="opencode/x-free")
+    assert bot.model_plan(c) == ["opencode/x-free"]
+
+
+def test_model_plan_empty_means_no_model_flag(tmp_path):
+    c = cfg(tmp_path, opencode_bin=str(tmp_path / "missing"), model="")
+    assert bot.model_plan(c) == [""]
+
+
+def test_model_plan_auto_prefers_last_good_and_caps(tmp_path):
+    stub = _models_stub(tmp_path, "\n".join(
+        [f"opencode/m{i}-free" for i in range(1, 6)]))
+    c = cfg(tmp_path, opencode_bin=str(stub), model="auto", model_max_tries=3)
+    bot.write_last_model(c, "opencode/m4-free")
+    assert bot.model_plan(c) == ["opencode/m4-free", "opencode/m1-free", "opencode/m2-free"]
+    bot.write_last_model(c, "opencode/gone-free")     # 已下架的模型自动被忽略
+    assert bot.model_plan(c) == ["opencode/m1-free", "opencode/m2-free", "opencode/m3-free"]
+
+
+def test_run_opencode_switches_model_on_quota_error(tmp_path, monkeypatch):
+    stub = _models_stub(tmp_path, "\n".join(["opencode/a-free", "opencode/b-free"]))
+    c = cfg(tmp_path, opencode_bin=str(stub), model="auto")
+    work = tmp_path / "wd"; work.mkdir()
+    calls = []
+
+    def fake_run_once(cfg_, prompt, workdir, title_tag, log_tag, model):
+        calls.append(model)
+        ok = model == "opencode/b-free"
+        return bot.RunResult(ok, "Free usage limit reached." if not ok else "done",
+                             tmp_path / "logs" / "x.log")
+
+    monkeypatch.setattr(bot, "_run_once", fake_run_once)
+    r = bot.run_opencode(c, "P", work, "tag")
+    assert r.ok and r.summary == "done"
+    assert calls == ["opencode/a-free", "opencode/b-free"]
+    assert bot.read_last_model(c) == "opencode/b-free"          # 记住可用的那个
+
+
+def test_run_opencode_no_retry_on_plain_failure(tmp_path, monkeypatch):
+    stub = _models_stub(tmp_path, "\n".join(["opencode/a-free", "opencode/b-free"]))
+    c = cfg(tmp_path, opencode_bin=str(stub), model="auto")
+    work = tmp_path / "wd"; work.mkdir()
+    calls = []
+
+    def fake_run_once(cfg_, prompt, workdir, title_tag, log_tag, model):
+        calls.append(model)
+        return bot.RunResult(False, "脚本语法错误", tmp_path / "logs" / "x.log")
+
+    monkeypatch.setattr(bot, "_run_once", fake_run_once)
+    r = bot.run_opencode(c, "P", work, "tag")
+    assert not r.ok and calls == ["opencode/a-free"]            # 非额度问题不重试
+
+
+def test_run_opencode_gives_up_after_all_candidates(tmp_path, monkeypatch):
+    stub = _models_stub(tmp_path, "\n".join(["opencode/a-free", "opencode/b-free"]))
+    c = cfg(tmp_path, opencode_bin=str(stub), model="auto")
+    work = tmp_path / "wd"; work.mkdir()
+    calls = []
+
+    def fake_run_once(cfg_, prompt, workdir, title_tag, log_tag, model):
+        calls.append(model)
+        return bot.RunResult(False, "Free usage limit reached.", tmp_path / "logs" / "x.log")
+
+    monkeypatch.setattr(bot, "_run_once", fake_run_once)
+    r = bot.run_opencode(c, "P", work, "tag")
+    assert not r.ok and calls == ["opencode/a-free", "opencode/b-free"]
+
+
+def test_run_opencode_clears_cache_when_all_candidates_fail(tmp_path, monkeypatch):
+    stub = _models_stub(tmp_path, "opencode/a-free")
+    c = cfg(tmp_path, opencode_bin=str(stub), model="auto")
+    work = tmp_path / "wd"; work.mkdir()
+    monkeypatch.setattr(bot, "_run_once", lambda *a, **k: bot.RunResult(False, "Free usage limit reached.", tmp_path / "x.log"))
+    assert bot.list_free_models(c.opencode_bin) == ["opencode/a-free"]
+    bot.run_opencode(c, "P", work, "tag")
+    assert c.opencode_bin not in bot._MODEL_CACHE        # 缓存已失效，下次重新枚举
+
+
+# ------------------------------------- 私聊直连 + 丢弃原因日志（2026-12-02）
+def test_p2p_foreign_chat_is_accepted(tmp_path):
+    """私聊的 chat_id 不是配置群，也应开工（owner）。"""
+    h = Harness(cfg(tmp_path))
+    h.send("私聊任务", chat_type="p2p", mentions=False, chat_id="oc_dm_xyz")
+    assert len(h.runs) == 1 and h.runs[0][0] == "私聊任务"
+
+
+def test_p2p_non_owner_goes_to_inbox(tmp_path):
+    h = Harness(cfg(tmp_path))
+    h.send("私聊任务", sender=OTHER, chat_type="p2p", mentions=False, chat_id="oc_dm_xyz")
+    assert h.runs == [] and h.inbox and h.inbox[0][0] == OTHER
+
+
+def test_foreign_group_still_ignored_with_log(tmp_path, caplog):
+    h = Harness(cfg(tmp_path))
+    with caplog.at_level("INFO", logger="feishu-opencode"):
+        h.send("别的群", chat_type="group", mentions=True, chat_id="oc_other_group")
+    assert h.runs == [] and h.replies == []
+    assert "reason=foreign_chat" in caplog.text
+
+
+def test_drop_reasons_are_logged(tmp_path, caplog):
+    h = Harness(cfg(tmp_path))
+    with caplog.at_level("INFO", logger="feishu-opencode"):
+        h.send("图片", message_type="image", message_id="i1")
+        h.send("没@", mentions=False, message_id="n1")
+        h.send("ok", message_id="d1")
+        h.send("ok", message_id="d1")
+    text = caplog.text
+    assert "reason=non_text" in text
+    assert "reason=no_mention" in text
+    assert "reason=duplicate" in text
+    assert "event received" in text
