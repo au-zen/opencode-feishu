@@ -395,9 +395,6 @@ class Relay:
             if not self._first_sight(m.message_id):
                 log.info("event dropped reason=duplicate %s", dropped)
                 return
-            if sender_type != "user":
-                log.info("event dropped reason=sender_not_user sender_type=%s %s", sender_type, dropped)
-                return
             # 群：只认配置的那一个群；私聊（p2p）：任何私聊都收（是否开工由 handle 按 owner 判定）
             if (self.cfg.chat_id and m.chat_id != self.cfg.chat_id
                     and m.chat_type != "p2p"):
@@ -413,6 +410,13 @@ class Relay:
             text = strip_mentions(raw, keys)
             if not text:
                 log.info("event dropped reason=empty_text %s", dropped)
+                return
+            if sender_type != "user":
+                # B7: bot 互发群通知 — 知会不唤醒:落收件箱待其下轮消费,不自动开工、不回复。
+                # 防环保持:bot 消息永不触发 run/reply,循环无从产生;B6 唤醒机制须沿用此条款。
+                inbox_path = self._deliver(sender, text)
+                log.info("event received(bot-notify) → inbox=%s %s sender=%s",
+                         "ok" if inbox_path else "failed", dropped, _mask(sender))
                 return
             log.info("event received %s chat_type=%s sender=%s", dropped, m.chat_type, _mask(sender))
             self.handle(sender=sender, text=text, chat_id=m.chat_id,

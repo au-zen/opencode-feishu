@@ -537,3 +537,61 @@ def test_extract_post_both_formats_unit():
 def test_json_keys_diag():
     assert bot._json_keys('{"a":1,"b":2}') == ["a", "b"]
     assert bot._json_keys("bad") == []
+
+
+# ---------------- B7: bot 互发群通知(知会不唤醒) ----------------
+def _send_as(h, paras_or_text, *, sender, message_type="text", chat_type="group",
+             mentions=True, message_id="b1", chat_id=None, sender_type="bot"):
+    if message_type == "post":
+        content = _json.dumps({"zh_cn": {"title": "", "content": paras_or_text}})
+    else:
+        content = _json.dumps({"text": paras_or_text})
+    m = SimpleNamespace(message_id=message_id, chat_id=chat_id or h.cfg.chat_id, chat_type=chat_type,
+                        message_type=message_type, content=content,
+                        mentions=[SimpleNamespace(key="@_user_1", id=SimpleNamespace(open_id=BOT))] if mentions else [])
+    data = SimpleNamespace(event=SimpleNamespace(
+        message=m, sender=SimpleNamespace(sender_type=sender_type,
+                                          sender_id=SimpleNamespace(open_id=sender))))
+    h.relay.on_event(data, h.replies.append)
+
+
+def test_b7_bot_text_notification_lands_inbox_no_run(tmp_path, caplog):
+    """bot 发 text @本bot:落收件箱,不开工,不回复(防环)。"""
+    h = Harness(cfg(tmp_path))
+    with caplog.at_level("INFO", logger="feishu-opencode"):
+        _send_as(h, "通知:任务已完成", sender="ou_bot_peer")
+    assert h.runs == [] and h.replies == []
+    assert h.inbox and h.inbox[0][0] == "ou_bot_peer"
+    assert "bot-notify" in caplog.text
+
+
+def test_b7_bot_post_notification_lands_inbox(tmp_path):
+    """bot 发富文本 @本bot:同样落收件箱(与 B4 组合)。"""
+    h = Harness(cfg(tmp_path))
+    _send_as(h, [[{"tag": "text", "text": "富文本通知"}]], sender="ou_bot_peer", message_type="post")
+    assert h.runs == [] and h.replies == []
+    assert h.inbox and h.inbox[0][0] == "ou_bot_peer"
+
+
+def test_b7_bot_without_mention_still_dropped(tmp_path, caplog):
+    """bot 消息没@本bot:仍丢弃,不落箱(不灌垃圾)。"""
+    h = Harness(cfg(tmp_path))
+    with caplog.at_level("INFO", logger="feishu-opencode"):
+        _send_as(h, "闲聊", sender="ou_bot_peer", mentions=False)
+    assert h.runs == [] and h.inbox == []
+    assert "no_mention" in caplog.text and "bot-notify" not in caplog.text
+
+
+def test_b7_duplicate_bot_notification_dropped(tmp_path):
+    """同 message_id 的 bot 通知只落一次(去重对 bot 同样生效)。"""
+    h = Harness(cfg(tmp_path))
+    _send_as(h, "通知A", sender="ou_bot_peer", message_id="dup1")
+    _send_as(h, "通知A", sender="ou_bot_peer", message_id="dup1")
+    assert len(h.inbox) == 1
+
+
+def test_b7_human_flow_unchanged(tmp_path):
+    """回归:人类消息路径不受 B7 影响。"""
+    h = Harness(cfg(tmp_path))
+    _send_as(h, "人类任务", sender=OWNER, sender_type="user", mentions=True, message_id="h1")
+    assert len(h.runs) == 1 and h.runs[0][0] == "人类任务"
