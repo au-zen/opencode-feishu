@@ -621,7 +621,7 @@ def test_b7v2_cooldown_expires_and_wakes_again(tmp_path):
     box = {"t": 1000.0}
     h = Harness(cfg(tmp_path), clock=lambda: box["t"])
     _send_as(h, "第一条", sender="ou_bot_peer", message_id="e1")
-    box["t"] += 301
+    box["t"] += 31
     _send_as(h, "第二条", sender="ou_bot_peer", message_id="e2")
     assert len(h.runs) == 2
 

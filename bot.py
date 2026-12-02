@@ -38,7 +38,7 @@ REQUIRED_KEYS = ("FEISHU_APP_ID", "FEISHU_APP_SECRET", "FEISHU_CHAT_ID", "OWNER_
                  "WORKDIR_WHITELIST", "SESSION_ID")
 MAX_TEXT_CHARS = 2000
 RATE_SECONDS = 60.0
-BOT_WAKE_COOLDOWN = 300.0
+BOT_WAKE_COOLDOWN = 30.0
 SUMMARY_MAX = 500
 RUN_LOG_LIMIT = 5 * 1024 * 1024       # 单文件 ≤ 5MB
 RUN_LOG_KEEP = 30
@@ -444,9 +444,9 @@ class Relay:
                 log.info("event received(bot-notify) → inbox=%s wake from=%s dir=%s %s",
                          "ok" if inbox_path else "failed", role, workdir, dropped)
                 guard = ("[系统] 本条由 agent 群通知触发"
-                         f"(来自 {role})。你可在群里发不超过 1 条知会,但不得再 @ 其他 agent;"
+                         f"(来自 {role})。你可在群里发不超过 1 条知会,且必须纯文本不带 @(示例:已收到,通道正常),绝不 @ 其他 agent;"
                          "跨 agent 回执一律走 wf-send。")
-                reply("已收到(agent 通知)，开始执行…")
+                reply("已收到(agent 通知)，通道正常，开始执行…")
                 result = self._runner(f"{guard}\n\n{body}", workdir, (m.message_id or "bot")[:8])
                 reply(("✅ 完成" if result.ok else "❌ 失败") + f"（{workdir}）\n" +
                       summarize(result.summary, self.cfg.summary_max) + f"\n日志：{result.log_path}")
