@@ -377,6 +377,18 @@ class Relay:
             self._last_start[sender] = now
             return True
 
+    def _hint_owner_drop(self, reply: ReplyFn, data, kind: str) -> None:
+        """B5: owner 的消息被类型过滤丢弃时,回一条提示。提示失败不影响丢弃本身。"""
+        try:
+            if getattr(data.event.sender, "sender_type", "user") != "user":
+                return
+            sid = getattr(getattr(data.event.sender, "sender_id", None), "open_id", "") or ""
+            if sid != self.cfg.owner_open_id:
+                return
+            reply(f"该消息类型({kind})暂不支持自动处理：请发文字消息，或直接私聊我。")
+        except Exception:
+            log.exception("hint_owner_drop failed")
+
     def _bot_wake_ok(self, sender: str) -> bool:
         """B7-v2: agent 通知唤醒冷却。窗口内只落箱不唤醒——回环第二跳自动降级,防环。"""
         now = self._clock()
@@ -399,11 +411,13 @@ class Relay:
             dropped = f"chat={_mask(m.chat_id)} uuid={_mask(m.message_id)} type={m.message_type}"
             if m.message_type == "post":  # B4: 富文本抽取后走原过滤链(去重/sender/群/@ 检查不变)
                 if not extract_post_text(m.content):
+                    self._hint_owner_drop(reply, data, "post(无可读文本)")
                     _keys = list(_json_keys(m.content))
                     log.info("event dropped reason=empty_post content_keys=%s %s chat_type=%s",
                              _keys, dropped, m.chat_type)
                     return
             elif m.message_type != "text":
+                self._hint_owner_drop(reply, data, m.message_type)
                 log.info("event dropped reason=non_text %s chat_type=%s", dropped, m.chat_type)
                 return
             if not self._first_sight(m.message_id):
@@ -423,6 +437,7 @@ class Relay:
                    else json.loads(m.content).get("text", ""))
             text = strip_mentions(raw, keys)
             if not text:
+                self._hint_owner_drop(reply, data, "纯@无正文")
                 log.info("event dropped reason=empty_text %s", dropped)
                 return
             if sender_type != "user":

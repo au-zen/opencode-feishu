@@ -646,3 +646,43 @@ def test_b7v2_too_long_only_inbox(tmp_path):
     h = Harness(cfg(tmp_path))
     _send_as(h, "x" * (h.cfg.max_text + 10), sender="ou_bot_peer")
     assert h.inbox and h.runs == []
+
+
+# ---------------- B5: owner 丢弃可见性提示 ----------------
+def test_b5_owner_image_gets_hint(tmp_path):
+    h = Harness(cfg(tmp_path))
+    h.send("图片", message_type="image", message_id="i9")
+    assert h.runs == []
+    assert h.replies and "暂不支持" in h.replies[0]
+
+
+def test_b5_other_user_image_no_hint(tmp_path):
+    h = Harness(cfg(tmp_path))
+    h.send("图片", sender=OTHER, message_type="image", message_id="i8")
+    assert h.runs == [] and h.replies == []
+
+
+def test_b5_owner_empty_post_gets_hint(tmp_path):
+    h = Harness(cfg(tmp_path))
+    _send_post(h, [[{"tag": "img", "image_key": "img_v2_x"}]], message_id="p9")
+    assert h.runs == []
+    assert h.replies and "暂不支持" in h.replies[0]
+
+
+def test_b5_owner_bare_mention_gets_hint(tmp_path):
+    h = Harness(cfg(tmp_path))
+    m = SimpleNamespace(message_id="m9", chat_id=h.cfg.chat_id, chat_type="group",
+                        message_type="text", content='{"text": "@_user_1"}',
+                        mentions=[SimpleNamespace(key="@_user_1", id=SimpleNamespace(open_id=BOT))])
+    data = SimpleNamespace(event=SimpleNamespace(
+        message=m, sender=SimpleNamespace(sender_type="user", sender_id=SimpleNamespace(open_id=OWNER))))
+    h.relay.on_event(data, h.replies.append)
+    assert h.runs == []
+    assert h.replies and "暂不支持" in h.replies[0]
+
+
+def test_b5_bot_drop_no_hint(tmp_path):
+    """bot 的被丢消息不提示(bot 不看回复,避免无意义外发)。"""
+    h = Harness(cfg(tmp_path))
+    _send_as(h, "x", sender="ou_bot_peer", sender_type="bot", message_type="image", message_id="i7")
+    assert h.replies == []
