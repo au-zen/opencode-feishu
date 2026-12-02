@@ -38,6 +38,7 @@ REQUIRED_KEYS = ("FEISHU_APP_ID", "FEISHU_APP_SECRET", "FEISHU_CHAT_ID", "OWNER_
                  "WORKDIR_WHITELIST", "SESSION_ID")
 MAX_TEXT_CHARS = 2000
 RATE_SECONDS = 60.0
+BOT_WAKE_COOLDOWN = 300.0
 SUMMARY_MAX = 500
 RUN_LOG_LIMIT = 5 * 1024 * 1024       # 单文件 ≤ 5MB
 RUN_LOG_KEEP = 30
@@ -98,6 +99,7 @@ class Config:
     dry_run: bool = False
     max_text: int = MAX_TEXT_CHARS
     rate_seconds: float = RATE_SECONDS
+    bot_wake_cooldown: float = BOT_WAKE_COOLDOWN
     summary_max: int = SUMMARY_MAX
 
     @property
@@ -153,6 +155,7 @@ def load_config(env: dict[str, str] | None = None) -> Config:
         dry_run=str(e.get("RELAY_DRY_RUN", "")).strip() in ("1", "true", "yes"),
         max_text=int(e.get("MAX_TEXT_CHARS", MAX_TEXT_CHARS)),
         rate_seconds=float(e.get("RATE_SECONDS", RATE_SECONDS)),
+        bot_wake_cooldown=float(e.get("BOT_WAKE_COOLDOWN", BOT_WAKE_COOLDOWN)),
         summary_max=int(e.get("SUMMARY_MAX", SUMMARY_MAX)),
     )
 
@@ -352,6 +355,7 @@ class Relay:
         self._clock = clock
         self._seen: OrderedDict[str, None] = OrderedDict()
         self._last_start: dict[str, float] = {}
+        self._bot_wake: dict[str, float] = {}
         self._lock = threading.Lock()
 
     # ---- dedupe
@@ -371,6 +375,16 @@ class Relay:
             if last is not None and now - last < self.cfg.rate_seconds:
                 return False
             self._last_start[sender] = now
+            return True
+
+    def _bot_wake_ok(self, sender: str) -> bool:
+        """B7-v2: agent 通知唤醒冷却。窗口内只落箱不唤醒——回环第二跳自动降级,防环。"""
+        now = self._clock()
+        with self._lock:
+            last = self._bot_wake.get(sender)
+            if last is not None and now - last < self.cfg.bot_wake_cooldown:
+                return False
+            self._bot_wake[sender] = now
             return True
 
     # ---- 事件入口
@@ -412,11 +426,30 @@ class Relay:
                 log.info("event dropped reason=empty_text %s", dropped)
                 return
             if sender_type != "user":
-                # B7: bot 互发群通知 — 知会不唤醒:落收件箱待其下轮消费,不自动开工、不回复。
-                # 防环保持:bot 消息永不触发 run/reply,循环无从产生;B6 唤醒机制须沿用此条款。
+                # B7-v2: agent 互发群通知 = 知会(必落箱) + 条件唤醒(冷却窗口内只知会)。
                 inbox_path = self._deliver(sender, text)
-                log.info("event received(bot-notify) → inbox=%s %s sender=%s",
-                         "ok" if inbox_path else "failed", dropped, _mask(sender))
+                role = self.cfg.sender_map.get(sender, self.cfg.wf_fallback_from)
+                if len(text) > self.cfg.max_text:
+                    log.info("event received(bot-notify) → inbox=%s no-wake=too_long %s sender=%s",
+                             "ok" if inbox_path else "failed", dropped, _mask(sender))
+                    return
+                if not self._bot_wake_ok(sender):
+                    log.info("event received(bot-notify) → inbox=%s wake-suppressed(cooldown) from=%s %s",
+                             "ok" if inbox_path else "failed", role, dropped)
+                    return
+                workdir, refuse, body = extract_workdir(text, self.cfg.whitelist)
+                if refuse:
+                    log.info("event received(bot-notify) → inbox=%s no-wake=%s", "ok" if inbox_path else "failed", refuse)
+                    return
+                log.info("event received(bot-notify) → inbox=%s wake from=%s dir=%s %s",
+                         "ok" if inbox_path else "failed", role, workdir, dropped)
+                guard = ("[系统] 本条由 agent 群通知触发"
+                         f"(来自 {role})。你可在群里发不超过 1 条知会,但不得再 @ 其他 agent;"
+                         "跨 agent 回执一律走 wf-send。")
+                reply("已收到(agent 通知)，开始执行…")
+                result = self._runner(f"{guard}\n\n{body}", workdir, (m.message_id or "bot")[:8])
+                reply(("✅ 完成" if result.ok else "❌ 失败") + f"（{workdir}）\n" +
+                      summarize(result.summary, self.cfg.summary_max) + f"\n日志：{result.log_path}")
                 return
             log.info("event received %s chat_type=%s sender=%s", dropped, m.chat_type, _mask(sender))
             self.handle(sender=sender, text=text, chat_id=m.chat_id,

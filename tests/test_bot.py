@@ -556,21 +556,21 @@ def _send_as(h, paras_or_text, *, sender, message_type="text", chat_type="group"
 
 
 def test_b7_bot_text_notification_lands_inbox_no_run(tmp_path, caplog):
-    """bot 发 text @本bot:落收件箱,不开工,不回复(防环)。"""
+    """bot 发 text @本bot:落箱知会+唤醒(B7-v2 语义;旧的"不唤醒"已被 owner 要求覆盖)。"""
     h = Harness(cfg(tmp_path))
     with caplog.at_level("INFO", logger="feishu-opencode"):
         _send_as(h, "通知:任务已完成", sender="ou_bot_peer")
-    assert h.runs == [] and h.replies == []
-    assert h.inbox and h.inbox[0][0] == "ou_bot_peer"
+    assert len(h.inbox) == 1 and h.inbox[0][0] == "ou_bot_peer"
+    assert len(h.runs) == 1
     assert "bot-notify" in caplog.text
 
 
 def test_b7_bot_post_notification_lands_inbox(tmp_path):
-    """bot 发富文本 @本bot:同样落收件箱(与 B4 组合)。"""
+    """bot 发富文本 @本bot:落箱+唤醒(与 B4 组合,B7-v2)。"""
     h = Harness(cfg(tmp_path))
     _send_as(h, [[{"tag": "text", "text": "富文本通知"}]], sender="ou_bot_peer", message_type="post")
-    assert h.runs == [] and h.replies == []
-    assert h.inbox and h.inbox[0][0] == "ou_bot_peer"
+    assert len(h.inbox) == 1 and h.inbox[0][0] == "ou_bot_peer"
+    assert len(h.runs) == 1
 
 
 def test_b7_bot_without_mention_still_dropped(tmp_path, caplog):
@@ -595,3 +595,54 @@ def test_b7_human_flow_unchanged(tmp_path):
     h = Harness(cfg(tmp_path))
     _send_as(h, "人类任务", sender=OWNER, sender_type="user", mentions=True, message_id="h1")
     assert len(h.runs) == 1 and h.runs[0][0] == "人类任务"
+
+
+# ---------------- B7-v2: bot 通知 = 知会 + 唤醒(冷却防环) ----------------
+def test_b7v2_bot_notify_wakes_run(tmp_path):
+    """bot @本bot:落箱(知会)且唤醒开工(新需求)。"""
+    h = Harness(cfg(tmp_path))
+    _send_as(h, "通知:请处理收件箱", sender="ou_bot_peer")
+    assert h.inbox and h.inbox[0][0] == "ou_bot_peer"      # 知会
+    assert len(h.runs) == 1                                 # 唤醒
+    assert "agent 群通知触发" in h.runs[0][0]                # 链路纪律注入
+    assert h.replies                                           # 有开工/完成回执
+
+
+def test_b7v2_cooldown_suppresses_second_wake(tmp_path):
+    """冷却窗口内同 sender 第二条:只落箱不唤醒(回环第二跳降级)。"""
+    h = Harness(cfg(tmp_path))
+    _send_as(h, "第一条", sender="ou_bot_peer", message_id="c1")
+    _send_as(h, "第二条", sender="ou_bot_peer", message_id="c2")
+    assert len(h.inbox) == 2 and len(h.runs) == 1
+
+
+def test_b7v2_cooldown_expires_and_wakes_again(tmp_path):
+    """冷却期过后再次唤醒。"""
+    box = {"t": 1000.0}
+    h = Harness(cfg(tmp_path), clock=lambda: box["t"])
+    _send_as(h, "第一条", sender="ou_bot_peer", message_id="e1")
+    box["t"] += 301
+    _send_as(h, "第二条", sender="ou_bot_peer", message_id="e2")
+    assert len(h.runs) == 2
+
+
+def test_b7v2_human_wake_not_affected_by_bot_cooldown(tmp_path):
+    """人类唤醒不受 bot 冷却影响。"""
+    h = Harness(cfg(tmp_path))
+    _send_as(h, "bot 通知", sender="ou_bot_peer", message_id="h1")
+    _send_as(h, "人类任务", sender=OWNER, sender_type="user", mentions=True, message_id="h2")
+    assert len(h.runs) == 2
+
+
+def test_b7v2_workdir_outside_whitelist_no_wake(tmp_path):
+    """bot 通知声明白名单外目录:落箱但不唤醒。"""
+    h = Harness(cfg(tmp_path))
+    _send_as(h, "工作目录: /etc 干活", sender="ou_bot_peer")
+    assert h.inbox and h.runs == []
+
+
+def test_b7v2_too_long_only_inbox(tmp_path):
+    """bot 通知超长:只落箱不唤醒。"""
+    h = Harness(cfg(tmp_path))
+    _send_as(h, "x" * (h.cfg.max_text + 10), sender="ou_bot_peer")
+    assert h.inbox and h.runs == []
