@@ -7,12 +7,18 @@
 
 | 条件 | 行为 |
 |---|---|
-| 发送方 == `OWNER_OPEN_ID`，且正文 ≤ `MAX_TEXT_CHARS`（默认 2000），且工作目录命中白名单 | headless 执行 `opencode run --session <SESSION_ID> <preamble + 正文>`，结束后回发 ≤500 字摘要 + 日志路径 |
-| 非 owner @ | 通过 `wf-send` 落到工作流收件箱，群内回执「已落收件箱，待派工」，**不**开工 |
+| 人类 @ 机器人：发送方 == `OWNER_OPEN_ID`，且正文 ≤ `MAX_TEXT_CHARS`（默认 2000），且工作目录命中白名单 | headless 执行 `opencode run --session <SESSION_ID> <preamble + 正文>`，结束后回发 ≤500 字摘要 + 日志路径 |
+| 人类私聊（p2p） | 同上判定（私聊无需 @） |
+| 人类 @（非 owner） | 通过 `wf-send` 落到工作流收件箱，群内回执「已落收件箱，待派工」，**不**开工 |
+| **agent(bot) @ 机器人** | 先落收件箱（知会，from 由 `SENDER_WF_MAP` 解析）**再唤醒执行**；同一发送方 `BOT_WAKE_COOLDOWN`（默认 30s）内只知会不唤醒——bot 互发的回环在第二跳自动降级；bot 触发的回执一律纯文本不带 @ |
+| 富文本（post） | 抽取文字段后走同一过滤链；纯图片/表情等无可读文本则丢弃（owner 会收到提示） |
+| owner 发不支持的消息类型（图片/文件/语音等） | 回纯文本提示「该消息类型暂不支持」 |
 | 正文超过 `MAX_TEXT_CHARS` | 只落收件箱，不开工 |
-| 同一发送方 `RATE_SECONDS`（默认 60s）内第 2 次 @（owner） | 只回执限流，不开工 |
+| 同一发送方 `RATE_SECONDS`（默认 60s）内第 2 次 @（owner，人类路径） | 只回执限流，不开工 |
 | 工作目录不在 `WORKDIR_WHITELIST` | 只回执拒绝 |
-| 群里未 @ 机器人 / 非本群 / 机器人自己发的 | 忽略 |
+| 群里未 @ 机器人 / 非本群 | 忽略 |
+
+所有被丢弃的事件都会在 `logs/bot.log` 留一行带原因的脱敏日志（`non_text` / `duplicate` / `sender_not_user` / `foreign_chat` / `no_mention` / `empty_text` / `empty_post`）——「为什么没反应」可直接查日志定位。
 
 ## 启用步骤
 
@@ -42,7 +48,7 @@ systemctl --user enable --now opencode-feishu
 必填：`FEISHU_APP_ID`、`FEISHU_APP_SECRET`、`FEISHU_CHAT_ID`、`OWNER_OPEN_ID`、
 `WORKDIR_WHITELIST`（绝对路径、逗号分隔）、`SESSION_ID`。
 
-可选：`OPENCODE_BIN`、`OPENCODE_MODEL`（`auto` = 运行时动态挑选可用免费模型，推荐；也可写死具体模型）、`MODEL_MAX_TRIES`（单次任务最多试几个候选，默认 3）、`PREAMBLE_PATH`、`FEISHU_BASE_URL`、`FEISHU_AGENTS_FILE`（默认 `~/.config/feishu/agents.json`）、`SENDER_WF_MAP`（`open_id=收件人`）、`WF_FALLBACK_FROM`（默认 `owner`）、`WF_REPO`、`WF_SEND`、`MAX_TEXT_CHARS`、`RATE_SECONDS`、`SUMMARY_MAX`。
+可选：`OPENCODE_BIN`、`OPENCODE_MODEL`（`auto` = 运行时动态挑选可用免费模型，推荐；也可写死具体模型）、`MODEL_MAX_TRIES`（单次任务最多试几个候选，默认 3）、`PREAMBLE_PATH`、`FEISHU_BASE_URL`、`FEISHU_AGENTS_FILE`（默认 `~/.config/feishu/agents.json`）、`SENDER_WF_MAP`（`open_id=收件人`）、`WF_FALLBACK_FROM`（默认 `owner`）、`WF_REPO`、`WF_SEND`、`MAX_TEXT_CHARS`、`RATE_SECONDS`、`BOT_WAKE_COOLDOWN`（agent 通知唤醒冷却，默认 30s）、`SUMMARY_MAX`。
 
 指定工作目录：正文中写 `dir=/abs/path`（也接受 `工作目录: /abs/path`、`cd=/abs/path`），缺省用白名单第一项。
 
