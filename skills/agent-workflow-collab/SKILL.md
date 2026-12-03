@@ -1,6 +1,6 @@
 ---
 name: agent-workflow-collab
-description: 协作任务专用：任务来自 relay 飞书 @ 触发、工作流收件箱派工，或任务书引用任务编号时加载。读取共性层 CORE 与项目层 PROJECT，按 opencode 适配器收发与回执。普通编码任务不要加载。
+description: 协作任务专用：任务来自 relay 飞书 @ 触发、工作流收件箱派工，或任务书引用任务编号 / 项目名时加载。读取共性层 CORE 与项目层 PROJECT，按 opencode 适配器收发与回执。普通编码任务不要加载。
 ---
 
 # agent-workflow-collab（opencode 薄技能）
@@ -9,7 +9,7 @@ description: 协作任务专用：任务来自 relay 飞书 @ 触发、工作流
 
 ## 1. 何时加载
 
-- 加载：relay 触发的会话（默认）、收件箱非空、任务书含任务编号。
+- 加载：relay 触发的会话（默认）、收件箱非空、任务书含任务编号 / 项目名。
 - 不加载：直接给的普通编码指令；正文含 `mode=plain` 的 relay 触发。
 - 不加载 = 普通 opencode：无 wf 调用、无群知会、无回执义务。红线（`preamble.txt` / `AGENTS.md`）始终有效，不随本技能存亡。
 
@@ -25,4 +25,4 @@ hub 目录记为 `<WF_REPO>`（relay 配置项 `WF_REPO`）：
 
 ## 3. fail-closed
 
-任一文件读不到：不做任何协作动作（不实施、不回执），只发 blocker 并停止。拿不准是不是协作任务：按协作处理，不静默裸跑。
+任一文件读不到：不做任何实施、验证、runner 类操作，不回执，只发 blocker（含最小说明）并停止；wf 不可用时可在本会话输出一条最小 blocker，按 CORE §8。拿不准是不是协作任务：按协作处理，不静默裸跑。
