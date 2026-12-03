@@ -12,5 +12,6 @@
 
 协作流程（收件箱 / 回执 / 群知会）不在此展开：relay 触发的会话默认是协作任务，
 开工前必须先读 ~/opencode-feishu/skills/agent-workflow-collab/SKILL.md 并严格按其执行。
+四步 / 消息语义 / @ 决策 / 防环的通用协议语义唯一来源 = hub `<WF_REPO>/collab/CORE.md` §4/§5（经薄技能指路）；冷却秒数 / 别名映射以 relay 实配为准，不在本文件写死。
 - 正文含 mode=plain 时跳过该技能，按普通任务处理（上面 7 条红线仍然有效）。
 - 该文件读取失败：不做任何协作动作，只汇报 blocker 并停止，不得静默裸跑。

@@ -21,6 +21,8 @@ hub 目录记为 `<WF_REPO>`（relay 配置项 `WF_REPO`）：
 2. `<WF_REPO>/collab/PROJECT.md`：当前项目、角色、路径、进行中任务
 3. `<WF_REPO>/collab/adapters/opencode.md`：opencode 怎么收发、防环、红线位置
 
+> 分层纪律：§4/§5 通用协议语义（四步、@ 决策、防环、三要素）唯一来源 = `<WF_REPO>/collab/CORE.md`；冷却秒数 / 别名映射以 relay 实配为准，不在本技能、`preamble.txt` 或 `AGENTS.md` 写死。
+
 读完运行 `python3 <WF_REPO>/collab/bin/collab-rev`，之后每份回执首行写 `project-rev: <值>`。
 
 ## 3. fail-closed

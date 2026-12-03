@@ -20,6 +20,7 @@
 ## 协作任务
 来自 agent-workflow / wf 收件箱 / 飞书群协作触发时，先读
 `~/opencode-feishu/skills/agent-workflow-collab/SKILL.md` 并严格按其执行；否则按普通任务处理。
+四步 / 消息语义 / @ 决策 / 防环的通用协议语义唯一来源 = hub `collab/CORE.md` §4/§5（经薄技能指路）；冷却秒数 / 别名映射以 relay 实配为准，不写死。
 读取失败：只发 blocker 并停止。
 ```
 
