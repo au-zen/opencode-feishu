@@ -461,10 +461,11 @@ class Relay:
                 log.info("event received(bot-notify) → inbox=%s wake from=%s dir=%s %s",
                          "ok" if inbox_path else "failed", role, workdir, dropped)
                 guard = ("[系统] 本条由 agent 群通知触发"
-                         f"(来自 {role})。你可在群里发不超过 1 条知会,且必须纯文本不带 @(示例:已收到,通道正常),绝不 @ 其他 agent;"
-                         "跨 agent 回执一律走 wf-send。")
+                         f"(来自 {role})。跨 agent 正式回执一律走 wf-send;群知会只发关键节点,同一事件一条;"
+                         "可 @ 需要看见或行动的那一个 agent(按角色分工:请复核 @ 验证方,请裁定 @ owner);"
+                         "自动回执(已收到/完成)不带 @。")
                 reply("已收到(agent 通知)，通道正常，开始执行…")
-                # B7-v2 唤醒同样注入 preamble:红线与协作技能指路对 agent 触发的会话必须可见。
+                # B7-v3 唤醒同样注入 preamble:红线与协作技能指路对 agent 触发的会话必须可见。
                 prompt = f"{guard}\n\n{self.cfg.preamble}\n\n---\n\n{body}" if self.cfg.preamble else f"{guard}\n\n{body}"
                 result = self._runner(prompt, workdir, (m.message_id or "bot")[:8])
                 reply(("✅ 完成" if result.ok else "❌ 失败") + f"（{workdir}）\n" +

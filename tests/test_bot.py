@@ -589,6 +589,18 @@ def test_b7_bot_notification_prompt_includes_preamble(tmp_path):
     assert prompt.index("[系统]") < prompt.index("边界A") < prompt.index("通知:任务已完成")
 
 
+def test_b7_bot_notify_guard_role_scoped_mention_allowed(tmp_path):
+    """B7-v4: guard 与 CORE §5 收敛——允许 @ 需要看见/行动的那一个 agent,自动回执不带 @(owner 复核 #3)。"""
+    c = cfg(tmp_path)
+    h = Harness(c)
+    _send_as(h, "通知:请复核", sender="ou_bot_peer")
+    prompt, _, _ = h.runs[0]
+    assert "绝不 @ 其他 agent" not in prompt
+    assert "跨 agent 正式回执一律走 wf-send" in prompt
+    assert "可 @ 需要看见或行动的那一个 agent" in prompt
+    assert "自动回执" in prompt and "不带 @" in prompt
+
+
 def test_b7_bot_post_notification_lands_inbox(tmp_path):
     """bot 发富文本 @本bot:落箱+唤醒(与 B4 组合,B7-v2)。"""
     h = Harness(cfg(tmp_path))
