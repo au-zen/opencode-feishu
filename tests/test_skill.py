@@ -144,9 +144,12 @@ def test_collab_rev_cli_exit_codes(tmp_path, capsys):
 # ---------------- 不提交真实标识
 
 def test_no_real_identifiers_committed():
-    pattern = re.compile(r"\bou_(?!x+\b)[0-9a-zA-Z]{16,}|\boc_(?!x+\b)[0-9a-f]{16,}|\bcli_(?!x+\b)[0-9a-f]{12,}|/home/\w+")
+    # 具体 agent 名 denylist：拆分拼接，字面量不进仓库（grep 不到完整名）
+    agent_names = ["work" "buddy", "her" "mes", "tele" "agent"]
+    name_pat = r"\b(?i:" + "|".join(re.escape(n) for n in agent_names) + r")\b"
+    pattern = re.compile(r"\bou_(?!x+\b)[0-9a-zA-Z]{16,}|\boc_(?!x+\b)[0-9a-f]{16,}|\bcli_(?!x+\b)[0-9a-f]{12,}|/home/\w+" + "|" + name_pat)
     files = [*SKILL_DIR.rglob("*.md"), *CORE_DIR.rglob("*.md"), CORE_DIR / "bin" / "collab-rev",
              ROOT / "docs" / "agents-md-slim.example.md", ROOT / "preamble.example.txt"]
     for f in files:
-        assert not pattern.search(f.read_text(encoding="utf-8")), f"{f.name} 含疑似真实标识 / 本机路径"
+        assert not pattern.search(f.read_text(encoding="utf-8")), f"{f.name} 含疑似真实标识 / 本机路径 / 具体 agent 名"
     assert not (CORE_DIR / "PROJECT.md").exists(), "私有 PROJECT.md 不得提交"

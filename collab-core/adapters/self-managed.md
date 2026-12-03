@@ -1,4 +1,4 @@
-# adapter：自管型（自己的通道已成熟，自己接入，例：workbuddy、hermes）
+# adapter：自管型（自己的通道已成熟，自己接入，例：bot1、bot2）
 
 先读 `CORE.md`、`PROJECT.md`。
 

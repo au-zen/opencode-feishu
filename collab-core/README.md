@@ -14,7 +14,7 @@ bin/collab-rev     PROJECT.md 的版本戳 / 漂移检测
 | adapter | 适用形态 | 例 |
 |---|---|---|
 | `opencode.md` | relay 拉起的 headless 会话 | opencode |
-| `self-managed.md` | 自己的通道已成熟、自己接入（不管其通道细节） | workbuddy、hermes |
+| `self-managed.md` | 自己的通道已成熟、自己接入（不管其通道细节） | bot1、bot2 |
 | `desktop-mirror.md` | hub 不在本机的桌面 agent | Windows 桌面 agent |
 
 ## 部署
@@ -22,7 +22,7 @@ bin/collab-rev     PROJECT.md 的版本戳 / 漂移检测
 1. 复制到 hub：`cp -r collab-core <WF_REPO>/collab`；`cp collab/PROJECT.template.md collab/PROJECT.md` 并填写（`PROJECT.md` 含真实 ID，不要提交到公开仓库；hub 仓库自己的 `.gitignore` 也要加 `collab/PROJECT.md`）。
 2. 每个 agent 只需要一份**薄技能**，内容只有"何时进入协作 + 读 `<WF_REPO>/collab/` 的 CORE / PROJECT / 自己的 adapter + fail-closed"。opencode 的现成版本是 `skills/agent-workflow-collab/SKILL.md`，其他 agent 照抄，改 adapter 名即可，按各自平台的技能 / 提示词机制加载。
 3. 本地镜像型 agent 把 `collab/` 同步到本机；用 `bin/collab-rev` 对比两端版本号。
-4. 自管型 agent（workbuddy 等）：按 `examples/notice-self-managed.md` 发一条任务书 + 一次群知会，由它**自己**接入；通道细节不归本套件管。
+4. 自管型 agent（bot1 等）：按 `examples/notice-self-managed.md` 发一条任务书 + 一次群知会，由它**自己**接入；通道细节不归本套件管。
 
 ## 项目变化时
 
