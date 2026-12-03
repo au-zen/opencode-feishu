@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""打印 PROJECT.md 的版本戳（project-rev），或检查回执里的版本戳是否仍是最新。
+
+用法：
+  collab-rev                      打印 12 位版本号
+  collab-rev --check <rev>        一致 rc=0；不一致 rc=3 并打印当前值；找不到文件 rc=2
+  collab-rev --file /path/PROJECT.md   指定文件（默认：脚本所在 collab-core 目录的 PROJECT.md）
+
+版本号 = sha256(行尾归一化为 LF、去掉每行尾部空白与文末多余空行 的内容)[:12]。
+只依赖标准库；Windows 镜像与 Linux 原件内容相同则结果相同。
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import sys
+from pathlib import Path
+
+DEFAULT = Path(__file__).resolve().parent.parent / "PROJECT.md"
+
+
+def normalize(text: str) -> str:
+    lines = [ln.rstrip() for ln in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+    while lines and not lines[-1]:
+        lines.pop()
+    return "\n".join(lines) + "\n"
+
+
+def project_rev(path: Path) -> str:
+    data = normalize(path.read_text(encoding="utf-8")).encode("utf-8")
+    return hashlib.sha256(data).hexdigest()[:12]
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--file", type=Path, default=DEFAULT)
+    ap.add_argument("--check", metavar="REV")
+    args = ap.parse_args(argv)
+    try:
+        rev = project_rev(args.file)
+    except (OSError, UnicodeDecodeError):
+        print("ERR project_file_unreadable", file=sys.stderr)
+        return 2
+    if args.check is None:
+        print(rev)
+        return 0
+    if args.check.strip() == rev:
+        print(f"OK {rev}")
+        return 0
+    print(f"STALE got={args.check.strip()} current={rev}")
+    return 3
+
+
+if __name__ == "__main__":
+    sys.exit(main())

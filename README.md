@@ -97,15 +97,21 @@ python3 notify.py --at-all --text "…"                # 全员通告
 }
 ```
 
-## 协作技能（可选）
+## 协作技能与共性层（可选）
 
-`skills/agent-workflow-collab/`：把"收件箱收信 → 执行并落证据 → `wf-send` 回执 → `notify.py` @ 知会"四步流程做成**按需加载的技能**，不再常驻全局 `AGENTS.md`。
+多个 agent 用 agent-workflow 做同一个项目时，需要同一份认知、一处改动全员同步，而单独使用某个 agent 时不应带入任何协作功能。分三层：
 
-- **relay 会话确定性加载**：`preamble.txt` 末尾的指路行要求先读 `SKILL.md`；正文含 `mode=plain` 才跳过；技能读不到则只发 blocker 并停止（fail-closed）。relay 代码不需要改动。
-- **人工会话**：按 `docs/agents-md-slim.example.md` 瘦身全局 `AGENTS.md`（红线与环境速查保留，协作流程迁出），或用 opencode 原生 skills 机制加载。
-- **不加载 = 普通 opencode**：无 wf / notify 调用、无回执义务；红线始终有效。
-- `references/env-project.md` 是模板，复制到本机后填实测值；仓库内不含真实路径或 ID。
-- 升级已有部署：`preamble.txt` 被 `.gitignore` 忽略，需手工把 `preamble.example.txt` 末尾的指路段合并进去。
+| 层 | 位置 | 变化频率 |
+|---|---|---|
+| 协议 `CORE.md` | `collab-core/` | 很少 |
+| 项目事实 `PROJECT.md`（目标、角色、路径、进行中任务） | hub 里的私有副本，模板见 `collab-core/PROJECT.template.md` | 随项目变 |
+| 各 agent 适配器 `adapters/<x>.md` + 一份薄技能 | `collab-core/adapters/`、`skills/agent-workflow-collab/` | 随 agent 变 |
+
+- **项目变了只改 `PROJECT.md`**：每次协作会话都重新读它；回执首行带 `project-rev`（`collab-core/bin/collab-rev`），验证方用 `--check` 发现基于旧上下文的回执。
+- **relay 会话确定性加载**：`preamble.txt` 末尾的指路行要求先读薄技能；正文含 `mode=plain` 才跳过；读不到就只发 blocker 并停止（fail-closed）。relay 代码不需要改动。
+- **不加载 = 普通 opencode**：无 wf / notify 调用、无回执义务；红线始终由 `preamble.txt` / `AGENTS.md` 提供。
+- 部署与其他 agent（自管型、桌面镜像型；通知自管型 agent 的范例见 `collab-core/examples/notice-self-managed.md`）的接入见 `collab-core/README.md`；瘦身全局 `AGENTS.md` 见 `docs/agents-md-slim.example.md`。
+- 升级已有部署：`preamble.txt` 被 `.gitignore` 忽略，需手工把 `preamble.example.txt` 末尾的指路段合并进去。`collab-core/PROJECT.md` 含真实 ID，同样被忽略，不要提交。
 
 ## 测试
 
@@ -117,4 +123,4 @@ python3 notify.py --at-all --text "…"                # 全员通告
   去重、失败回执、配置校验不泄漏 secret、headless 参数/cwd/日志、日志截断与滚动。
 - `tests/test_self_check.py`：本地假服务验证 token 成功/失败分支，错误信息不含 secret。
 - `tests/test_notify.py`：成功/失败/截断/`--chat-id`，以及 `--at`/`--at-all` 的 @ 标签、未知别名不发送。
-- `tests/test_skill.py`：技能 frontmatter 与目录名一致、reference 全部被引用、含 fail-closed、红线不双写、preamble 指路行（含逃生口与 blocker）、未提交真实标识。
+- `tests/test_skill.py`：薄技能 frontmatter 与指路、CORE 要素齐全、红线不重述、各 adapter 写明触发 / 防环 / 红线位置、`collab-rev` 稳定性与退出码、preamble 指路行、未提交真实标识与私有 PROJECT.md。

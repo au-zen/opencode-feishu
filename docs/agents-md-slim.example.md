@@ -1,6 +1,6 @@
 # 瘦身版全局 AGENTS.md（示例）
 
-放到 `~/.config/opencode/AGENTS.md`。协作流程已迁入 `skills/agent-workflow-collab/`，这里只保留**两类任务（协作 / 普通）都需要**的执行环境与红线。红线不随技能加载与否而变化。
+放到 `~/.config/opencode/AGENTS.md`。协作流程已迁入 `collab-core/`（由 `skills/agent-workflow-collab/` 薄技能指路），这里只保留**两类任务（协作 / 普通）都需要**的执行环境与红线。红线不随技能加载与否而变化。
 
 ```markdown
 # 全局约定（opencode）

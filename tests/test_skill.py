@@ -1,6 +1,8 @@
-"""协作技能文档的结构性检查：不依赖模型，只防"文档漂移 / 误提交真实标识"。"""
+"""协作技能 + collab-core 的结构性检查：不依赖模型，只防"文档漂移 / 误提交真实标识 / 版本戳失效"。"""
 from __future__ import annotations
 
+import importlib.machinery
+import importlib.util
 import re
 from pathlib import Path
 
@@ -8,7 +10,17 @@ ROOT = Path(__file__).resolve().parent.parent
 SKILL_DIR = ROOT / "skills" / "agent-workflow-collab"
 SKILL_MD = SKILL_DIR / "SKILL.md"
 SKILL_REL = "skills/agent-workflow-collab/SKILL.md"
+CORE_DIR = ROOT / "collab-core"
 KEBAB = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+
+
+def _load_collab_rev():
+    path = CORE_DIR / "bin" / "collab-rev"
+    loader = importlib.machinery.SourceFileLoader("collab_rev", str(path))
+    spec = importlib.util.spec_from_loader("collab_rev", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
 
 
 def _frontmatter(text: str) -> dict[str, str]:
@@ -21,6 +33,8 @@ def _frontmatter(text: str) -> dict[str, str]:
     return out
 
 
+# ---------------- 薄技能
+
 def test_frontmatter_name_matches_directory():
     fm = _frontmatter(SKILL_MD.read_text(encoding="utf-8"))
     assert fm["name"] == SKILL_DIR.name
@@ -28,36 +42,111 @@ def test_frontmatter_name_matches_directory():
     assert fm["description"]
 
 
-def test_skill_links_every_reference_and_example():
+def test_thin_skill_points_to_core_project_adapter_and_fails_closed():
     text = SKILL_MD.read_text(encoding="utf-8")
-    for f in sorted((SKILL_DIR / "references").glob("*.md")) + sorted((SKILL_DIR / "examples").glob("*.md")):
-        rel = f.relative_to(SKILL_DIR).as_posix()
-        assert rel in text, f"SKILL.md 未引用 {rel}"
-
-
-def test_skill_has_fail_closed_and_four_steps():
-    text = SKILL_MD.read_text(encoding="utf-8")
+    for rel in ("collab/CORE.md", "collab/PROJECT.md", "collab/adapters/opencode.md", "collab-rev"):
+        assert rel in text, f"薄技能未指向 {rel}"
     assert "fail-closed" in text
-    for marker in ("① 收", "② 执行", "③ 回执", "④ 知会"):
-        assert marker in text
-
-
-def test_skill_does_not_restate_red_lines():
-    """红线只有一个来源（preamble / AGENTS.md），技能里不得出现副本。"""
-    text = SKILL_MD.read_text(encoding="utf-8") + (SKILL_DIR / "references" / "env-exec.md").read_text(encoding="utf-8")
-    assert "git add -A" not in text.replace("禁 `git add -A`", "")
+    assert "mode=plain" in text
+    assert len(text.splitlines()) < 40, "薄技能不应承载协议正文"
 
 
 def test_preamble_example_points_to_skill_with_escape_and_fail_closed():
     pre = (ROOT / "preamble.example.txt").read_text(encoding="utf-8")
-    assert SKILL_REL in pre
-    assert "mode=plain" in pre
-    assert "blocker" in pre
+    assert SKILL_REL in pre and "mode=plain" in pre and "blocker" in pre
     assert (ROOT / SKILL_REL).is_file()
 
 
+# ---------------- collab-core 结构
+
+def test_core_has_protocol_essentials():
+    core = (CORE_DIR / "CORE.md").read_text(encoding="utf-8")
+    for marker in ("① 收", "② 执行", "③ 回执", "④ 知会", "fail-closed", "project-rev", "单独使用"):
+        assert marker in core, f"CORE.md 缺 {marker}"
+
+
+def test_core_does_not_restate_red_lines():
+    for f in [CORE_DIR / "CORE.md", SKILL_MD, *(CORE_DIR / "adapters").glob("*.md")]:
+        text = f.read_text(encoding="utf-8")
+        assert "git add -A" not in text, f"{f.name} 重述了红线"
+
+
+def test_adapters_declare_trigger_loop_guard_and_red_line_location():
+    adapters = sorted((CORE_DIR / "adapters").glob("*.md"))
+    assert {a.stem for a in adapters} >= {"opencode", "self-managed", "desktop-mirror"}
+    for a in adapters:
+        text = a.read_text(encoding="utf-8")
+        assert "触发" in text and "红线位置" in text, a.name
+        assert "防环" in text, f"{a.name} 必须写明防环实现位置或'未实现'"
+
+
+def test_project_template_has_required_sections():
+    t = (CORE_DIR / "PROJECT.template.md").read_text(encoding="utf-8")
+    for sec in ("当前项目", "角色与通道", "会话与协作入口", "仓库与证据", "进行中任务", "变更日志"):
+        assert f"## {sec}" in t
+
+
+def test_project_template_lists_all_five_roles_and_only_known_adapters():
+    t = (CORE_DIR / "PROJECT.template.md").read_text(encoding="utf-8")
+    for role in ("owner", "协调 / 起草", "实施", "独立验证", "runner / 运维"):
+        assert role in t, f"角色表缺 {role}"
+    known = {a.name for a in (CORE_DIR / "adapters").glob("*.md")}
+    for ref in re.findall(r"adapters/([\w-]+\.md)", t):
+        assert ref in known, f"PROJECT 模板引用了不存在的 adapter {ref}"
+
+
+def test_self_managed_adapter_has_checklist_and_scope_boundary():
+    t = (CORE_DIR / "adapters" / "self-managed.md").read_text(encoding="utf-8")
+    assert "自接入清单" in t and "本套件不管" in t and "回报接入" in t
+    notice = (CORE_DIR / "examples" / "notice-self-managed.md").read_text(encoding="utf-8")
+    assert "self-managed.md" in notice and "project-rev" in notice
+
+
+def test_example_references_exist_only_in_core():
+    ex = (CORE_DIR / "examples" / "session-flow.md").read_text(encoding="utf-8")
+    assert "references/" not in ex
+    assert "project-rev" in ex
+
+
+# ---------------- collab-rev
+
+def test_collab_rev_stable_across_line_endings_and_trailing_space(tmp_path):
+    m = _load_collab_rev()
+    a, b = tmp_path / "a.md", tmp_path / "b.md"
+    a.write_bytes("# P\n目标：x\n变更：y\n".encode())
+    b.write_bytes("# P  \r\n目标：x\r\n变更：y\r\n\r\n".encode())
+    assert m.project_rev(a) == m.project_rev(b)
+    assert re.fullmatch(r"[0-9a-f]{12}", m.project_rev(a))
+
+
+def test_collab_rev_changes_when_project_changes(tmp_path):
+    m = _load_collab_rev()
+    f = tmp_path / "PROJECT.md"
+    f.write_text("目标：x\n", encoding="utf-8")
+    before = m.project_rev(f)
+    f.write_text("目标：y\n", encoding="utf-8")
+    assert m.project_rev(f) != before
+
+
+def test_collab_rev_cli_exit_codes(tmp_path, capsys):
+    m = _load_collab_rev()
+    f = tmp_path / "PROJECT.md"
+    f.write_text("目标：x\n", encoding="utf-8")
+    rev = m.project_rev(f)
+    assert m.main(["--file", str(f)]) == 0
+    assert capsys.readouterr().out.strip() == rev
+    assert m.main(["--file", str(f), "--check", rev]) == 0
+    assert m.main(["--file", str(f), "--check", "000000000000"]) == 3
+    assert "STALE" in capsys.readouterr().out
+    assert m.main(["--file", str(tmp_path / "missing.md")]) == 2
+
+
+# ---------------- 不提交真实标识
+
 def test_no_real_identifiers_committed():
     pattern = re.compile(r"\bou_(?!x+\b)[0-9a-zA-Z]{16,}|\boc_(?!x+\b)[0-9a-f]{16,}|\bcli_(?!x+\b)[0-9a-f]{12,}|/home/\w+")
-    files = list(SKILL_DIR.rglob("*.md")) + [ROOT / "docs" / "agents-md-slim.example.md", ROOT / "preamble.example.txt"]
+    files = [*SKILL_DIR.rglob("*.md"), *CORE_DIR.rglob("*.md"), CORE_DIR / "bin" / "collab-rev",
+             ROOT / "docs" / "agents-md-slim.example.md", ROOT / "preamble.example.txt"]
     for f in files:
         assert not pattern.search(f.read_text(encoding="utf-8")), f"{f.name} 含疑似真实标识 / 本机路径"
+    assert not (CORE_DIR / "PROJECT.md").exists(), "私有 PROJECT.md 不得提交"

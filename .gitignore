@@ -10,6 +10,7 @@ evidence/
 .env
 *.env
 preamble.txt
+collab-core/PROJECT.md
 agents.json
 
 # 编辑器/系统
