@@ -89,6 +89,7 @@ class Config:
     opencode_bin: str = "opencode"
     model: str = ""
     model_max_tries: int = MODEL_MAX_TRIES
+    model_priority: list[str] = field(default_factory=list)   # auto 模式质量优先序（缺项自动跳过，未列入的按 CLI 原序兑底）
     preamble_path: Path = APP_DIR / "preamble.txt"
     base_url: str = "https://open.feishu.cn"
     wf_repo: Path = Path("~/workflow").expanduser()
@@ -145,6 +146,7 @@ def load_config(env: dict[str, str] | None = None) -> Config:
         opencode_bin=e.get("OPENCODE_BIN", "opencode"),
         model=e.get("OPENCODE_MODEL", "").strip(),
         model_max_tries=int(e.get("MODEL_MAX_TRIES", MODEL_MAX_TRIES)),
+        model_priority=[m.strip() for m in e.get("OPENCODE_MODEL_PRIORITY", "").split(",") if m.strip()],
         preamble_path=Path(e.get("PREAMBLE_PATH", APP_DIR / "preamble.txt")).expanduser(),
         base_url=e.get("FEISHU_BASE_URL", "https://open.feishu.cn").rstrip("/"),
         wf_repo=Path(e.get("WF_REPO", "~/workflow")).expanduser(),
@@ -655,7 +657,9 @@ def model_plan(cfg: "Config") -> list[str]:
     """本次任务要尝试的模型序列。
 
     - 显式配置（非 auto）→ 只用它；
-    - auto/空 → 上次成功的模型优先，其余免费候选依次兜底；
+    - auto/空 → 实时拉取当前可用免费清单（ttl=0 不走缓存），按
+      `OPENCODE_MODEL_PRIORITY` 质量优先序排前，其余按 CLI 返回序兑底；
+      历史粘性（model.state）不再参与排序，仅作观测记录；
     - 一个候选都发现不了 → [""]（不传 --model，退回 CLI 默认模型）。
     """
     configured = (cfg.model or "").strip()
@@ -663,15 +667,15 @@ def model_plan(cfg: "Config") -> list[str]:
         return [configured]
     if not configured:
         return [""]
-    free = list_free_models(cfg.opencode_bin)
-    last = read_last_model(cfg)
-    plan: list[str] = []
-    if last and last in free:
-        plan.append(last)
-    for m in free:
-        if m not in plan:
-            plan.append(m)
-    return plan[:max(1, cfg.model_max_tries)] or [""]
+    free = list_free_models(cfg.opencode_bin, ttl=0.0)   # 实时清单，不用缓存
+    ordered: list[str] = []
+    for m in cfg.model_priority:               # 质量优先序（不在可用清单/已下架的自动跳过）
+        if m in free and m not in ordered:
+            ordered.append(m)
+    for m in free:                              # 未列入优先序的按 CLI 原序兑底
+        if m not in ordered:
+            ordered.append(m)
+    return ordered[:max(1, cfg.model_max_tries)] or [""]
 
 
 def _run_once(cfg: "Config", prompt: str, workdir: Path, title_tag: str,

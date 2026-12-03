@@ -339,14 +339,23 @@ def test_model_plan_empty_means_no_model_flag(tmp_path):
     assert bot.model_plan(c) == [""]
 
 
-def test_model_plan_auto_prefers_last_good_and_caps(tmp_path):
+def test_model_plan_auto_orders_by_priority_and_caps(tmp_path, monkeypatch):
+    """auto：优先序排前 + 未列入的按 CLI 原序兜底 + 受 max_tries 截断（取代旧粘性优先，2026-12-03 owner 指令：免费模型质量优先）。"""
     stub = _models_stub(tmp_path, "\n".join(
         [f"opencode/m{i}-free" for i in range(1, 6)]))
-    c = cfg(tmp_path, opencode_bin=str(stub), model="auto", model_max_tries=3)
-    bot.write_last_model(c, "opencode/m4-free")
-    assert bot.model_plan(c) == ["opencode/m4-free", "opencode/m1-free", "opencode/m2-free"]
-    bot.write_last_model(c, "opencode/gone-free")     # 已下架的模型自动被忽略
-    assert bot.model_plan(c) == ["opencode/m1-free", "opencode/m2-free", "opencode/m3-free"]
+    c = cfg(tmp_path, opencode_bin=str(stub), model="auto", model_max_tries=3,
+            model_priority=["opencode/m4-free", "opencode/gone-free", "opencode/m2-free"])
+    bot.write_last_model(c, "opencode/m5-free")   # 粘性历史不再参与排序
+    seen_ttls = []
+    orig = bot.list_free_models
+    monkeypatch.setattr(bot, "list_free_models",
+                         lambda bin_, ttl=600.0: (seen_ttls.append(ttl), orig(bin_, ttl))[1])
+    assert bot.model_plan(c) == ["opencode/m4-free", "opencode/m2-free", "opencode/m1-free"]
+    assert seen_ttls == [0.0]                    # 实时拉取：不走缓存
+    # 优先序里的模型已下架（gone-free）自动跳过；全下架时退回 CLI 原序
+    c2 = cfg(tmp_path, opencode_bin=str(stub), model="auto", model_max_tries=3,
+             model_priority=["opencode/gone-free"])
+    assert bot.model_plan(c2) == ["opencode/m1-free", "opencode/m2-free", "opencode/m3-free"]
 
 
 def test_run_opencode_switches_model_on_quota_error(tmp_path, monkeypatch):

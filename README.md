@@ -48,7 +48,7 @@ systemctl --user enable --now opencode-feishu
 必填：`FEISHU_APP_ID`、`FEISHU_APP_SECRET`、`FEISHU_CHAT_ID`、`OWNER_OPEN_ID`、
 `WORKDIR_WHITELIST`（绝对路径、逗号分隔）、`SESSION_ID`。
 
-可选：`OPENCODE_BIN`、`OPENCODE_MODEL`（`auto` = 运行时动态挑选可用免费模型，推荐；也可写死具体模型）、`MODEL_MAX_TRIES`（单次任务最多试几个候选，默认 3）、`PREAMBLE_PATH`、`FEISHU_BASE_URL`、`FEISHU_AGENTS_FILE`（默认 `~/.config/feishu/agents.json`）、`SENDER_WF_MAP`（`open_id=收件人`）、`WF_FALLBACK_FROM`（默认 `owner`）、`WF_REPO`、`WF_SEND`、`MAX_TEXT_CHARS`、`RATE_SECONDS`、`BOT_WAKE_COOLDOWN`（agent 通知唤醒冷却，默认 30s）、`SUMMARY_MAX`。
+可选：`OPENCODE_BIN`、`OPENCODE_MODEL`（`auto` = 每次任务实时拉取可用免费清单、按 `OPENCODE_MODEL_PRIORITY` 质量优先序挑选，推荐；也可写死具体模型）、`OPENCODE_MODEL_PRIORITY`（auto 模式的免费模型质量优先序，逗号分隔；不在可用清单的自动跳过，未列入的按 CLI 返回序兜底）、`MODEL_MAX_TRIES`（单次任务最多试几个候选，默认 3）、`PREAMBLE_PATH`、`FEISHU_BASE_URL`、`FEISHU_AGENTS_FILE`（默认 `~/.config/feishu/agents.json`）、`SENDER_WF_MAP`（`open_id=收件人`）、`WF_FALLBACK_FROM`（默认 `owner`）、`WF_REPO`、`WF_SEND`、`MAX_TEXT_CHARS`、`RATE_SECONDS`、`BOT_WAKE_COOLDOWN`（agent 通知唤醒冷却，默认 30s）、`SUMMARY_MAX`。
 
 指定工作目录：正文中写 `dir=/abs/path`（也接受 `工作目录: /abs/path`、`cd=/abs/path`），缺省用白名单第一项。
 
