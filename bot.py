@@ -462,7 +462,9 @@ class Relay:
                          f"(来自 {role})。你可在群里发不超过 1 条知会,且必须纯文本不带 @(示例:已收到,通道正常),绝不 @ 其他 agent;"
                          "跨 agent 回执一律走 wf-send。")
                 reply("已收到(agent 通知)，通道正常，开始执行…")
-                result = self._runner(f"{guard}\n\n{body}", workdir, (m.message_id or "bot")[:8])
+                # B7-v2 唤醒同样注入 preamble:红线与协作技能指路对 agent 触发的会话必须可见。
+                prompt = f"{guard}\n\n{self.cfg.preamble}\n\n---\n\n{body}" if self.cfg.preamble else f"{guard}\n\n{body}"
+                result = self._runner(prompt, workdir, (m.message_id or "bot")[:8])
                 reply(("✅ 完成" if result.ok else "❌ 失败") + f"（{workdir}）\n" +
                       summarize(result.summary, self.cfg.summary_max) + f"\n日志：{result.log_path}")
                 return

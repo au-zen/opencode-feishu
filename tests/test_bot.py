@@ -565,6 +565,21 @@ def test_b7_bot_text_notification_lands_inbox_no_run(tmp_path, caplog):
     assert "bot-notify" in caplog.text
 
 
+def test_b7_bot_notification_prompt_includes_preamble(tmp_path):
+    """bot-notify 唤醒也要注入 preamble:红线/技能指路对 agent 触发的会话同样可见(B7-v3)。"""
+    c = cfg(tmp_path)
+    (tmp_path / "preamble.txt").write_text("边界A", encoding="utf-8")
+    c.preamble_path = tmp_path / "preamble.txt"
+    h = Harness(c)
+    _send_as(h, "通知:任务已完成", sender="ou_bot_peer")
+    assert len(h.runs) == 1
+    prompt, _, _ = h.runs[0]
+    assert "边界A" in prompt
+    assert "[系统] 本条由 agent 群通知触发" in prompt and "通知:任务已完成" in prompt
+    # guard 在前、preamble 居中、正文在后
+    assert prompt.index("[系统]") < prompt.index("边界A") < prompt.index("通知:任务已完成")
+
+
 def test_b7_bot_post_notification_lands_inbox(tmp_path):
     """bot 发富文本 @本bot:落箱+唤醒(与 B4 组合,B7-v2)。"""
     h = Harness(cfg(tmp_path))
