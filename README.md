@@ -110,6 +110,7 @@ python3 notify.py --at-all --text "…"                # 全员通告
 - **项目变了只改 `PROJECT.md`**：每次协作会话都重新读它；回执首行带 `project-rev`（`collab-core/bin/collab-rev`），验证方用 `--check` 发现基于旧上下文的回执。
 - **relay 会话确定性加载**：`preamble.txt` 末尾的指路行要求先读薄技能；正文含 `mode=plain` 才跳过；读不到就只发 blocker 并停止（fail-closed）。relay 代码不需要改动。
 - **不加载 = 普通 opencode**：无 wf / notify 调用、无回执义务；红线始终由 `preamble.txt` / `AGENTS.md` 提供。
+- **协议增量与版本戳**：CORE 层级与优先级声明、fail-closed 精确化、接入成熟度（CONFIGURED / VERIFIED）随协议演进；`collab-core/bin/collab-rev --protocol` 输出 `project-rev` / `core-rev` / `adapter-<x>-rev` 等指纹（CRLF/LF 归一化，exit 0/2/3）。
 - 部署与其他 agent（自管型、桌面镜像型；通知自管型 agent 的范例见 `collab-core/examples/notice-self-managed.md`）的接入见 `collab-core/README.md`；瘦身全局 `AGENTS.md` 见 `docs/agents-md-slim.example.md`。
 - 升级已有部署：`preamble.txt` 被 `.gitignore` 忽略，需手工把 `preamble.example.txt` 末尾的指路段合并进去。`collab-core/PROJECT.md` 含真实 ID，同样被忽略，不要提交。
 

@@ -5,9 +5,10 @@
   collab-rev                      打印 12 位版本号
   collab-rev --check <rev>        一致 rc=0；不一致 rc=3 并打印当前值；找不到文件 rc=2
   collab-rev --file /path/PROJECT.md   指定文件（默认：脚本所在 collab-core 目录的 PROJECT.md）
+  collab-rev --protocol           打印协作协议版本块（project-rev / core-rev / adapter 指纹）
 
 版本号 = sha256(行尾归一化为 LF、去掉每行尾部空白与文末多余空行 的内容)[:12]。
-只依赖标准库；Windows 镜像与 Linux 原件内容相同则结果相同。
+协议指纹沿用同一归一化规则。只依赖标准库；Windows 镜像与 Linux 原件内容相同则结果相同。
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ import sys
 from pathlib import Path
 
 DEFAULT = Path(__file__).resolve().parent.parent / "PROJECT.md"
+COLLAB_DIR = Path(__file__).resolve().parent.parent
 
 
 def normalize(text: str) -> str:
@@ -26,16 +28,49 @@ def normalize(text: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def project_rev(path: Path) -> str:
+def _fp(path: Path) -> str:
     data = normalize(path.read_text(encoding="utf-8")).encode("utf-8")
     return hashlib.sha256(data).hexdigest()[:12]
+
+
+def project_rev(path: Path) -> str:
+    return _fp(path)
+
+
+def core_rev(path: Path) -> str:
+    return _fp(path)
+
+
+def adapter_revs(dirpath: Path) -> list[tuple[str, str]]:
+    out: list[tuple[str, str]] = []
+    for p in sorted(dirpath.glob("*.md")):
+        if p.is_file():
+            out.append((p.stem, _fp(p)))
+    return out
+
+
+def protocol_lines(base: Path) -> list[str]:
+    lines = [f"project-rev: {project_rev(base / 'PROJECT.md')}", f"core-rev: {core_rev(base / 'CORE.md')}"]
+    for name, rev in adapter_revs(base / "adapters"):
+        lines.append(f"adapter-{name}-rev: {rev}")
+    return lines
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--file", type=Path, default=DEFAULT)
     ap.add_argument("--check", metavar="REV")
+    ap.add_argument("--protocol", action="store_true")
     args = ap.parse_args(argv)
+    if args.protocol:
+        try:
+            lines = protocol_lines(COLLAB_DIR)
+        except (OSError, UnicodeDecodeError):
+            print("ERR protocol_files_unreadable", file=sys.stderr)
+            return 2
+        for ln in lines:
+            print(ln)
+        return 0
     try:
         rev = project_rev(args.file)
     except (OSError, UnicodeDecodeError):
