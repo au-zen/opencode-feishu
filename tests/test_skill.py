@@ -180,6 +180,11 @@ def test_core_fail_closed_precise_text():
     assert "禁止实施、验证、执行 runner 命令及发送 result 回执" in core
     assert "允许发送一条最小 blocker" in core
     assert "若 wf 通道不可用" in core
+    # N5（owner 2026-12-03 裁定）：wf 不可用时的最小 blocker 出口
+    assert "允许在当前 agent 自己的会话中输出一条最小 blocker" in core
+    assert "不得包含任务内容、凭据或敏感信息" in core
+    assert "该输出不构成正式协作回执" in core
+    assert "遵循原有授权和去重规则" in core
 
 
 def test_core_group_message_cannot_independently_dispatch():
@@ -192,6 +197,24 @@ def test_core_has_configured_verified_section():
     core = (CORE_DIR / "CORE.md").read_text(encoding="utf-8")
     assert "接入成熟度" in core
     assert "CONFIGURED" in core and "VERIFIED" in core
+    # N1/N2（owner 2026-12-03 裁定）：定级只定义规则，事实走 hub 私有 PROJECT.md 唯一权威
+    assert "不固化具体名单" in core
+    assert "不能单独构成任务授权" in core
+
+
+def test_core_section5_deferred_closing_check():
+    """N6（owner 2026-12-03 裁定）：收尾自检并入 §5 防环纪律，不再鼓励每轮必 @。"""
+    core = (CORE_DIR / "CORE.md").read_text(encoding="utf-8")
+    assert "仅人工节点才 @" in core
+    assert "同一事件只知会一次" in core
+    assert "收件箱已空 + 回执已发 + 群已 @" not in core
+
+
+def test_collab_readme_has_sha256_object_caliber():
+    """N8（owner 2026-12-03 裁定）：指纹必须绑定对象类型与计算规则，四类分清。"""
+    readme = (CORE_DIR / "README.md").read_text(encoding="utf-8")
+    for marker in ("源文件", "规范化内容", "打包文件", "运行产物", "sha256(对象类型"):
+        assert marker in readme, f"collab README 缺 N8 口径要素：{marker}"
 
 
 def test_desktop_mirror_trigger_taskbook_ref_and_owner_standalone():
