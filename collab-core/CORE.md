@@ -83,4 +83,4 @@
 
 - CONFIGURED = 技能已挂载、角色适配已填写、版本检查通过。
 - VERIFIED = CONFIGURED 基础上，触发、非协作隔离、收件箱、回执及必要 fail-closed 行为已经实测。
-- 各 agent 当前定级如实标注：本部署形态（opencode + relay headless）已 CONFIGURED，VERIFIED 待首个协作事件复检。
+- 四个接入位（bot1~bot4）均 CONFIGURED；VERIFIED 待首个协作事件复检；接入位与 bot 编号映射见各 agent 私有适配副本，不进入公开树

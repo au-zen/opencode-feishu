@@ -155,6 +155,15 @@ def test_no_real_identifiers_committed():
     assert not (CORE_DIR / "PROJECT.md").exists(), "私有 PROJECT.md 不得提交"
 
 
+def test_core_md_has_no_concrete_agent_names():
+    # CORE.md 专项：协议正文必须保持与具体 agent 无关；拆分拼接，完整名不进测试源。
+    # 对应词不能进全树 denylist——adapters 自名文件会误伤，故只校验 CORE.md。
+    core = (CORE_DIR / "CORE.md").read_text(encoding="utf-8")
+    names = ["open" "code", "work" "buddy", "her" "mes", "tele" "agent"]
+    for name in names:
+        assert name not in core, f"CORE.md 含具体 agent 名：{name}"
+
+
 # ---------------- M0134：collab-core 协议增量
 
 def test_core_has_priority_hierarchy_section():
