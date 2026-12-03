@@ -97,6 +97,16 @@ python3 notify.py --at-all --text "…"                # 全员通告
 }
 ```
 
+## 协作技能（可选）
+
+`skills/agent-workflow-collab/`：把"收件箱收信 → 执行并落证据 → `wf-send` 回执 → `notify.py` @ 知会"四步流程做成**按需加载的技能**，不再常驻全局 `AGENTS.md`。
+
+- **relay 会话确定性加载**：`preamble.txt` 末尾的指路行要求先读 `SKILL.md`；正文含 `mode=plain` 才跳过；技能读不到则只发 blocker 并停止（fail-closed）。relay 代码不需要改动。
+- **人工会话**：按 `docs/agents-md-slim.example.md` 瘦身全局 `AGENTS.md`（红线与环境速查保留，协作流程迁出），或用 opencode 原生 skills 机制加载。
+- **不加载 = 普通 opencode**：无 wf / notify 调用、无回执义务；红线始终有效。
+- `references/env-project.md` 是模板，复制到本机后填实测值；仓库内不含真实路径或 ID。
+- 升级已有部署：`preamble.txt` 被 `.gitignore` 忽略，需手工把 `preamble.example.txt` 末尾的指路段合并进去。
+
 ## 测试
 
 ```bash
@@ -107,3 +117,4 @@ python3 notify.py --at-all --text "…"                # 全员通告
   去重、失败回执、配置校验不泄漏 secret、headless 参数/cwd/日志、日志截断与滚动。
 - `tests/test_self_check.py`：本地假服务验证 token 成功/失败分支，错误信息不含 secret。
 - `tests/test_notify.py`：成功/失败/截断/`--chat-id`，以及 `--at`/`--at-all` 的 @ 标签、未知别名不发送。
+- `tests/test_skill.py`：技能 frontmatter 与目录名一致、reference 全部被引用、含 fail-closed、红线不双写、preamble 指路行（含逃生口与 blocker）、未提交真实标识。
